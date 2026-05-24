@@ -2,7 +2,6 @@ package iteration2;
 
 import models.UpdateProfileNameRequest;
 import models.UpdateProfileNameResponse;
-import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -13,29 +12,42 @@ import utils.RandomData;
 
 public class ChangingProfileNameTest extends BaseTest {
 
+    private static final String PROFILE_NAME_POSITIVE_USERNAME_PREFIX = "pnp";
+    private static final String PROFILE_NAME_NEGATIVE_USERNAME_PREFIX = "pnn";
+
     @Test
     public void userCanChangeProfileNameToValidName() {
-        String userAuthHeader = createUserAndLogin(RandomData.generateUsername("pn"));
-        String expectedName = "Darya Der";
+        String userAuthHeader = createUserAndLogin(
+                RandomData.generateUsername(PROFILE_NAME_POSITIVE_USERNAME_PREFIX)
+        );
+
+        String expectedName = RandomData.generateValidName();
 
         UpdateProfileNameRequest updateProfileNameRequest = UpdateProfileNameRequest.builder()
                 .name(expectedName)
                 .build();
 
-        CustomerProfileRequester customerProfileRequester = new CustomerProfileRequester(
+        CustomerProfileRequester customerProfileUpdateRequester = new CustomerProfileRequester(
+                RequestSpecs.authorizedJsonRequestSpec(userAuthHeader),
+                ResponseSpecs.profileWasUpdatedSpec()
+        );
+
+        CustomerProfileRequester customerProfileGetRequester = new CustomerProfileRequester(
                 RequestSpecs.authorizedJsonRequestSpec(userAuthHeader),
                 ResponseSpecs.okResponseSpec()
         );
 
-        UpdateProfileNameResponse updateProfileNameResponse = customerProfileRequester.put(updateProfileNameRequest)
+        UpdateProfileNameResponse updateProfileNameResponse = customerProfileUpdateRequester.put(updateProfileNameRequest)
                 .extract()
                 .as(UpdateProfileNameResponse.class);
 
-        String actualName = customerProfileRequester.getProfileName();
+        String actualName = customerProfileGetRequester.getProfileName();
 
-        softly.assertThat(updateProfileNameResponse.getMessage()).isEqualTo("Profile updated successfully");
-        softly.assertThat(updateProfileNameResponse.getCustomer().getName()).isEqualTo(expectedName);
-        softly.assertThat(actualName).isEqualTo(expectedName);
+        softly.assertThat(updateProfileNameResponse.getCustomer().getName())
+                .isEqualTo(expectedName);
+
+        softly.assertThat(actualName)
+                .isEqualTo(expectedName);
     }
 
     @ParameterizedTest
@@ -48,7 +60,9 @@ public class ChangingProfileNameTest extends BaseTest {
             "DaryaDarya"
     })
     public void userCannotChangeProfileNameToInvalidName(String name) {
-        String userAuthHeader = createUserAndLogin(RandomData.generateUsername("pi"));
+        String userAuthHeader = createUserAndLogin(
+                RandomData.generateUsername(PROFILE_NAME_NEGATIVE_USERNAME_PREFIX)
+        );
 
         CustomerProfileRequester customerProfileOkRequester = new CustomerProfileRequester(
                 RequestSpecs.authorizedJsonRequestSpec(userAuthHeader),
@@ -57,7 +71,7 @@ public class ChangingProfileNameTest extends BaseTest {
 
         CustomerProfileRequester customerProfileBadRequestRequester = new CustomerProfileRequester(
                 RequestSpecs.authorizedJsonRequestSpec(userAuthHeader),
-                ResponseSpecs.badRequestResponseSpec()
+                ResponseSpecs.invalidProfileNameSpec()
         );
 
         String nameBeforeUpdate = customerProfileOkRequester.getProfileName();
@@ -66,11 +80,11 @@ public class ChangingProfileNameTest extends BaseTest {
                 .name(name)
                 .build();
 
-        customerProfileBadRequestRequester.put(updateProfileNameRequest)
-                .body(Matchers.equalTo("Name must contain two words with letters only"));
+        customerProfileBadRequestRequester.put(updateProfileNameRequest);
 
         String nameAfterUpdate = customerProfileOkRequester.getProfileName();
 
-        softly.assertThat(nameAfterUpdate).isEqualTo(nameBeforeUpdate);
+        softly.assertThat(nameAfterUpdate)
+                .isEqualTo(nameBeforeUpdate);
     }
 }
