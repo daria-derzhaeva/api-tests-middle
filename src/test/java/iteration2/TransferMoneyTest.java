@@ -7,21 +7,35 @@ import org.apache.http.HttpStatus;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import requests.AccountRequester;
 import requests.MoneyTransferRequester;
 import specs.RequestSpecs;
 import specs.ResponseSpecs;
 import utils.RandomData;
 
+import java.util.stream.Stream;
+
 import static org.assertj.core.api.Assertions.within;
 
 public class TransferMoneyTest extends BaseTest {
 
+    private static final int NON_EXISTING_ACCOUNT_ID = 999999;
+
+    private static final double MAX_DEPOSIT_ALLOWED_AMOUNT = 5000.00;
+    private static final double MAX_TRANSFER_ALLOWED_AMOUNT = 10000.00;
+    private static final double MORE_THAN_MAX_TRANSFER_AMOUNT = 10000.01;
+
+    private static final double NEGATIVE_TRANSFER_AMOUNT = -100.00;
+    private static final double ZERO_AMOUNT = 0.00;
+
+    private static final double SMALL_DEPOSIT_AMOUNT = 100.00;
+    private static final double MORE_THAN_BALANCE_TRANSFER_AMOUNT = 1000.00;
+
     @Test
     public void userCanTransferMoneyToAnotherAccount() {
-        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername("ts"));
-        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername("tr"));
+        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername());
+        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername());
 
         AccountRequester senderCreateAccountRequester = new AccountRequester(
                 RequestSpecs.authorizedJsonRequestSpec(senderAuthHeader),
@@ -56,17 +70,18 @@ public class TransferMoneyTest extends BaseTest {
                 .extract()
                 .as(AccountResponse.class);
 
+        double transferAmount = RandomData.generateTransferAmount();
+        double depositAmount = transferAmount + RandomData.generateDepositAmount();
+
         DepositMoneyRequest depositMoneyRequest = DepositMoneyRequest.builder()
                 .id(senderAccount.getId())
-                .balance(5000.00)
+                .balance(depositAmount)
                 .build();
 
         senderAccountRequester.post(depositMoneyRequest);
 
         double senderBalanceBeforeTransfer = senderAccountRequester.getAccountBalance(senderAccount.getId());
         double receiverBalanceBeforeTransfer = receiverAccountRequester.getAccountBalance(receiverAccount.getId());
-
-        double transferAmount = 100.00;
 
         TransferMoneyRequest transferMoneyRequest = TransferMoneyRequest.builder()
                 .senderAccountId(senderAccount.getId())
@@ -86,10 +101,13 @@ public class TransferMoneyTest extends BaseTest {
                 .isCloseTo(receiverBalanceBeforeTransfer + transferAmount, within(0.001));
     }
 
-    @Test
-    public void userCanTransferMaximumAllowedAmount() {
-        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername("ts"));
-        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername("tr"));
+    @ParameterizedTest
+    @MethodSource("validBoundaryTransferAmounts")
+    public void userCanTransferBoundaryAmount(double firstDepositAmount,
+                                              double secondDepositAmount,
+                                              double transferAmount) {
+        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername());
+        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername());
 
         AccountRequester senderCreateAccountRequester = new AccountRequester(
                 RequestSpecs.authorizedJsonRequestSpec(senderAuthHeader),
@@ -126,12 +144,12 @@ public class TransferMoneyTest extends BaseTest {
 
         DepositMoneyRequest firstDepositMoneyRequest = DepositMoneyRequest.builder()
                 .id(senderAccount.getId())
-                .balance(5000.00)
+                .balance(firstDepositAmount)
                 .build();
 
         DepositMoneyRequest secondDepositMoneyRequest = DepositMoneyRequest.builder()
                 .id(senderAccount.getId())
-                .balance(5000.00)
+                .balance(secondDepositAmount)
                 .build();
 
         senderAccountRequester.post(firstDepositMoneyRequest);
@@ -139,8 +157,6 @@ public class TransferMoneyTest extends BaseTest {
 
         double senderBalanceBeforeTransfer = senderAccountRequester.getAccountBalance(senderAccount.getId());
         double receiverBalanceBeforeTransfer = receiverAccountRequester.getAccountBalance(receiverAccount.getId());
-
-        double transferAmount = 10000.00;
 
         TransferMoneyRequest transferMoneyRequest = TransferMoneyRequest.builder()
                 .senderAccountId(senderAccount.getId())
@@ -161,10 +177,10 @@ public class TransferMoneyTest extends BaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(doubles = {10000.01, -100.0, 0.0})
+    @MethodSource("invalidTransferAmounts")
     public void userCannotTransferInvalidAmount(double amount) {
-        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername("ts"));
-        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername("tr"));
+        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername());
+        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername());
 
         AccountRequester senderCreateAccountRequester = new AccountRequester(
                 RequestSpecs.authorizedJsonRequestSpec(senderAuthHeader),
@@ -199,12 +215,18 @@ public class TransferMoneyTest extends BaseTest {
                 .extract()
                 .as(AccountResponse.class);
 
-        DepositMoneyRequest depositMoneyRequest = DepositMoneyRequest.builder()
+        DepositMoneyRequest firstDepositMoneyRequest = DepositMoneyRequest.builder()
                 .id(senderAccount.getId())
-                .balance(5000.00)
+                .balance(MAX_DEPOSIT_ALLOWED_AMOUNT)
                 .build();
 
-        senderAccountRequester.post(depositMoneyRequest);
+        DepositMoneyRequest secondDepositMoneyRequest = DepositMoneyRequest.builder()
+                .id(senderAccount.getId())
+                .balance(MAX_DEPOSIT_ALLOWED_AMOUNT)
+                .build();
+
+        senderAccountRequester.post(firstDepositMoneyRequest);
+        senderAccountRequester.post(secondDepositMoneyRequest);
 
         double senderBalanceBeforeTransfer = senderAccountRequester.getAccountBalance(senderAccount.getId());
         double receiverBalanceBeforeTransfer = receiverAccountRequester.getAccountBalance(receiverAccount.getId());
@@ -229,8 +251,8 @@ public class TransferMoneyTest extends BaseTest {
 
     @Test
     public void userCannotTransferAmountGreaterThanSenderAccountBalance() {
-        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername("ts"));
-        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername("tr"));
+        String senderAuthHeader = createUserAndLogin(RandomData.generateUsername());
+        String receiverAuthHeader = createUserAndLogin(RandomData.generateUsername());
 
         AccountRequester senderCreateAccountRequester = new AccountRequester(
                 RequestSpecs.authorizedJsonRequestSpec(senderAuthHeader),
@@ -267,7 +289,7 @@ public class TransferMoneyTest extends BaseTest {
 
         DepositMoneyRequest depositMoneyRequest = DepositMoneyRequest.builder()
                 .id(senderAccount.getId())
-                .balance(100.00)
+                .balance(SMALL_DEPOSIT_AMOUNT)
                 .build();
 
         senderAccountRequester.post(depositMoneyRequest);
@@ -278,7 +300,7 @@ public class TransferMoneyTest extends BaseTest {
         TransferMoneyRequest transferMoneyRequest = TransferMoneyRequest.builder()
                 .senderAccountId(senderAccount.getId())
                 .receiverAccountId(receiverAccount.getId())
-                .amount(1000.00)
+                .amount(MORE_THAN_BALANCE_TRANSFER_AMOUNT)
                 .build();
 
         moneyTransferRequester.post(transferMoneyRequest);
@@ -295,7 +317,7 @@ public class TransferMoneyTest extends BaseTest {
 
     @Test
     public void userCannotTransferFromNonExistingSenderAccount() {
-        String userAuthHeader = createUserAndLogin(RandomData.generateUsername("ts"));
+        String userAuthHeader = createUserAndLogin(RandomData.generateUsername());
 
         AccountRequester createAccountRequester = new AccountRequester(
                 RequestSpecs.authorizedJsonRequestSpec(userAuthHeader),
@@ -319,9 +341,9 @@ public class TransferMoneyTest extends BaseTest {
         double receiverBalanceBeforeTransfer = accountRequester.getAccountBalance(receiverAccount.getId());
 
         TransferMoneyRequest transferMoneyRequest = TransferMoneyRequest.builder()
-                .senderAccountId(999999)
+                .senderAccountId(NON_EXISTING_ACCOUNT_ID)
                 .receiverAccountId(receiverAccount.getId())
-                .amount(100.00)
+                .amount(RandomData.generateTransferAmount())
                 .build();
 
         moneyTransferRequester.post(transferMoneyRequest)
@@ -339,7 +361,7 @@ public class TransferMoneyTest extends BaseTest {
 
     @Test
     public void userCannotTransferToNonExistingReceiverAccount() {
-        String userAuthHeader = createUserAndLogin(RandomData.generateUsername("ts"));
+        String userAuthHeader = createUserAndLogin(RandomData.generateUsername());
 
         AccountRequester createAccountRequester = new AccountRequester(
                 RequestSpecs.authorizedJsonRequestSpec(userAuthHeader),
@@ -360,9 +382,12 @@ public class TransferMoneyTest extends BaseTest {
                 .extract()
                 .as(AccountResponse.class);
 
+        double transferAmount = RandomData.generateTransferAmount();
+        double depositAmount = transferAmount + RandomData.generateDepositAmount();
+
         DepositMoneyRequest depositMoneyRequest = DepositMoneyRequest.builder()
                 .id(senderAccount.getId())
-                .balance(500.00)
+                .balance(depositAmount)
                 .build();
 
         accountRequester.post(depositMoneyRequest);
@@ -371,8 +396,8 @@ public class TransferMoneyTest extends BaseTest {
 
         TransferMoneyRequest transferMoneyRequest = TransferMoneyRequest.builder()
                 .senderAccountId(senderAccount.getId())
-                .receiverAccountId(999999)
-                .amount(100.00)
+                .receiverAccountId(NON_EXISTING_ACCOUNT_ID)
+                .amount(transferAmount)
                 .build();
 
         moneyTransferRequester.post(transferMoneyRequest)
@@ -385,5 +410,23 @@ public class TransferMoneyTest extends BaseTest {
 
         softly.assertThat(senderBalanceAfterTransfer)
                 .isCloseTo(senderBalanceBeforeTransfer, within(0.001));
+    }
+
+    private static Stream<org.junit.jupiter.params.provider.Arguments> validBoundaryTransferAmounts() {
+        return Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(
+                        MAX_DEPOSIT_ALLOWED_AMOUNT,
+                        MAX_DEPOSIT_ALLOWED_AMOUNT,
+                        MAX_TRANSFER_ALLOWED_AMOUNT
+                )
+        );
+    }
+
+    private static Stream<Double> invalidTransferAmounts() {
+        return Stream.of(
+                MORE_THAN_MAX_TRANSFER_AMOUNT,
+                NEGATIVE_TRANSFER_AMOUNT,
+                ZERO_AMOUNT
+        );
     }
 }
